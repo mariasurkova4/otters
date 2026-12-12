@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#203b32"><link rel="manifest" href="manifest.json">
+<title>Две выдры — лесные приключения</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#203b32;color:#fff;font:15px system-ui}
+#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
+#top{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:#18332bdc;padding:8px 11px;border-radius:12px;backdrop-filter:blur(8px);font-size:13px}
+#hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#173128e8;padding:10px 15px;border-radius:13px;max-width:90%;text-align:center}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#1b3929d9,#12251feF);padding:16px;z-index:5}
+.panel{width:min(440px,100%);background:#f5f0df;color:#253b31;padding:22px;border-radius:22px;box-shadow:0 20px 70px #0008}
+h1{font-size:25px;margin:0 0 8px}p{line-height:1.4}.choices{display:flex;gap:10px}.choices button{flex:1}
+button,input{font:inherit;border:0;border-radius:12px;padding:11px}
+button{background:#547d61;color:white;font-weight:700;cursor:pointer}button.secondary{background:#dce7d7;color:#263d31}
+input{width:100%;border:1px solid #b9c9b8;margin:7px 0 12px}
+#online{background:#e5eadc;padding:12px;border-radius:14px;margin-top:12px}
+#online button{margin:4px 2px}
+#room{width:110px;text-transform:uppercase}
+#status{font-size:12px;min-height:18px}
+#controls{position:fixed;bottom:70px;left:14px;display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:3px}
+#controls button{padding:0;background:#1a3b30c9;border:1px solid #b4cbb4;font-size:20px;touch-action:none}
+#controls button:nth-child(1){grid-column:2}#controls button:nth-child(2){grid-column:1;grid-row:2}#controls button:nth-child(3){grid-column:2;grid-row:2}#controls button:nth-child(4){grid-column:3;grid-row:2}#controls button:nth-child(5){grid-column:2;grid-row:3}
+#actions{position:fixed;right:12px;bottom:80px;display:flex;flex-direction:column;gap:7px}
+#actions button{background:#e3c88a;color:#243b31}
+@media(min-width:800px){#controls{opacity:.55}#actions{flex-direction:row;bottom:18px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div class="pill">🦦 <b id="nickHud">Выдра</b> · 💗 <b id="love">0</b> · 💎 <b id="gems">0</b></div><div class="pill" id="netHud">Одиночное приключение</div></div>
+<div id="controls"><button data-key="ArrowUp">▲</button><button data-key="ArrowLeft">◀</button><button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button><button data-key="Shift">⚡</button></div>
+<div id="actions"><button id="interact">E · Действие</button><button id="prank">😈 Проделка</button><button id="gift">💎 Подарить</button></div>
+<div id="hint">Исследуй лес, найди камушки и познакомься со второй выдрой.</div>
+<div id="menu"><div class="panel">
+<h1>🦦 Две выдры</h1><p>Небольшое 3D-приключение о дружбе, путешествиях и безобидных проделках.</p>
+<div class="choices"><button id="asGirl">🎀 Девочка</button><button class="secondary" id="asBoy">🦦 Мальчик</button></div>
+<label>Имя персонажа</label><input id="nickname" maxlength="14" value="Плюш">
+<button id="solo" style="width:100%">Играть одной</button>
+<div id="online"><b>🌐 Совместная игра</b><p style="font-size:13px;margin:5px 0">Создай комнату и отправь код второму игроку или введи его код, чтобы подключиться.</p>
+<input id="room" maxlength="8" placeholder="КОД КОМНАТЫ"><br>
+<button id="create">Создать комнату</button><button id="join" class="secondary">Подключиться</button>
+<p id="status">После публикации просто создай комнату и отправь код другу.</p>
+
+</div>
+<button id="install" class="secondary" style="width:100%;margin-top:10px;display:none">Установить приложение</button>
+<p style="font-size:11px;opacity:.7">Открой сайт по ссылке. Для установки выбери «Добавить на главный экран» в меню браузера.</p>
+</div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const $=id=>document.getElementById(id);
+let gender='girl',nickname='Плюш',started=false,online=false,ws=null,roomCode='';
+let love=0,gems=0,keys={},remote=null,remoteTarget=null,walkT=0;
+$('asGirl').onclick=()=>{gender='girl';$('asGirl').className='';$('asBoy').className='secondary'};
+$('asBoy').onclick=()=>{gender='boy';$('asBoy').className='';$('asGirl').className='secondary'};
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bc4d1);scene.fog=new THREE.Fog(0x9bc4d1,24,90);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,180);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;$('game').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xe4f6ff,0x55704b,2.1));
+const sun=new THREE.DirectionalLight(0xffedc4,2.2);sun.position.set(-15,28,12);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+const mat=(color,rough=.9)=>new THREE.MeshStandardMaterial({color,roughness:rough});
+const grass=mat(0x6f9c61),darkGrass=mat(0x527b4d),wood=mat(0x75513a),leaf=mat(0x376b46),leaf2=mat(0x56834b),water=mat(0x4d9da8,.25),stone=mat(0x9a9d91),brown=mat(0x79513b),belly=mat(0xd6b99b),black=mat(0x201c1a),pink=mat(0xd88c9d);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),grass);floor.rotation.x=-Math.PI/2;floor.position.y=-.12;floor.receiveShadow=true;scene.add(floor);
+function makeOtter(isGirl=true){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.SphereGeometry(.55,20,16),brown);body.scale.set(.85,.78,1.15);body.position.y=.62;body.castShadow=true;g.add(body);
+ const tummy=new THREE.Mesh(new THREE.SphereGeometry(.39,16,12),belly);tummy.scale.set(.8,.8,1);tummy.position.set(0,.57,.17);g.add(tummy);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.43,20,16),brown);head.position.set(0,1.12,-.27);head.castShadow=true;g.add(head);
+ const muzzle=new THREE.Mesh(new THREE.SphereGeometry(.22,16,12),belly);muzzle.scale.set(1,.7,.8);muzzle.position.set(0,1.02,-.64);g.add(muzzle);
+ const nose=new THREE.Mesh(new THREE.SphereGeometry(.075,12,10),black);nose.position.set(0,1.09,-.82);g.add(nose);
+ for(const x of [-.17,.17]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,10,8),black);eye.position.set(x,1.2,-.63);g.add(eye)}
+ for(const x of [-.3,.3]){const ear=new THREE.Mesh(new THREE.SphereGeometry(.12,12,8),brown);ear.position.set(x,1.43,-.32);g.add(ear)}
+ const tail=new THREE.Mesh(new THREE.CapsuleGeometry(.14,.72,4,8),brown);tail.rotation.x=Math.PI/2;tail.position.set(0,.38,.82);g.add(tail);
+ const legs=[];for(const x of [-.32,.32])for(const z of [-.18,.48]){let leg=new THREE.Mesh(new THREE.SphereGeometry(.16,12,10),brown);leg.scale.set(.8,.65,1.1);leg.position.set(x,.26,z);g.add(leg);legs.push(leg)}
+ if(isGirl){const bow=new THREE.Group();const a=new THREE.Mesh(new THREE.SphereGeometry(.13,12,8),pink);a.scale.set(1,.55,.55);a.position.x=-.12;const b=a.clone();b.position.x=.12;const knot=new THREE.Mesh(new THREE.SphereGeometry(.07,10,8),pink);bow.add(a,b,knot);bow.position.set(.23,1.5,-.27);g.add(bow)}
+ g.userData={legs,tail};return g;
+}
+const player=makeOtter(gender==='girl');scene.add(player);player.position.set(0,0,0);
+const partner=makeOtter(true);partner.position.set(2,0,1);scene.add(partner);
+const npcs=[];
+function makePerson(x,z,emojiColor=0xd4a15b){let group=new THREE.Group();let torso=new THREE.Mesh(new THREE.CapsuleGeometry(.28,.65,4,8),mat(emojiColor));torso.position.y=.75;group.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.24,14,12),mat(0xe4b98e));head.position.y=1.35;group.add(head);group.position.set(x,0,z);scene.add(group);npcs.push(group)}
+makePerson(5,-5,0xc17b4e);makePerson(-7,4,0x829baf);makePerson(9,8,0xb5a16b);
+function tree(x,z,s=1){let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18*s,.27*s,2.2*s,8),wood);trunk.position.set(x,1.1*s,z);trunk.castShadow=true;scene.add(trunk);for(let i=0;i<3;i++){let crown=new THREE.Mesh(new THREE.IcosahedronGeometry((1.05-i*.12)*s,1),i%2?leaf:leaf2);crown.position.set(x+(i-1)*.18*s,2.1*s+i*.43*s,z);crown.castShadow=true;scene.add(crown)}}
+for(let i=0;i<85;i++){let x=(Math.random()-.5)*95,z=(Math.random()-.5)*95;if(Math.hypot(x,z)>6)tree(x,z,.65+Math.random()*.8)}
+// Curving stream and stepping stones
+const points=[];for(let i=0;i<20;i++)points.push(new THREE.Vector3(12+Math.sin(i*.65)*2,-.04,-45+i*4.8));
+const river=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),100,1.7,10,false),water);scene.add(river);
+for(let i=0;i<18;i++){let x=(Math.random()-.5)*50,z=(Math.random()-.5)*50;let s=new THREE.Mesh(new THREE.DodecahedronGeometry(.22+Math.random()*.13),stone);s.position.set(x,.15,z);s.castShadow=true;s.userData={collect:true};scene.add(s)}
+const keysDown=new Set();window.addEventListener('keydown',e=>{keysDown.add(e.key);if(e.key.toLowerCase()==='e')action();if(e.key===' ')prank()});window.addEventListener('keyup',e=>keysDown.delete(e.key));
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.onpointerdown=e=>{e.preventDefault();keysDown.add(k)};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keysDown.delete(k)});
+let hint=(s)=>$('hint').textContent=s;
+function action(){let d=player.position.distanceTo(partner.position);if(d<3){love=Math.min(100,love+4);$('love').textContent=love;hint('Выдры прижались друг к другу. Симпатия растёт! 💗')}else hint('Поищи поблизости камушки и лесных жителей.')}
+function prank(){let n=npcs.sort((a,b)=>a.position.distanceTo(player.position)-b.position.distanceTo(player.position))[0];if(n&&n.position.distanceTo(player.position)<4){n.rotation.y+=Math.PI*1.5;hint('Ты стащил у лесного жителя шляпу и шустро убежал! 😈')}else hint('Подойди поближе к лесному жителю для проделки.')}
+$('interact').onclick=action;$('prank').onclick=prank;
+$('gift').onclick=()=>{if(gems>0&&player.position.distanceTo(partner.position)<3){gems--;love=Math.min(100,love+12);$('gems').textContent=gems;$('love').textContent=love;hint('Подаренный камушек отправился в её коллекцию. 💗')}else hint('Найди камушек и подойди к спутнице.')};
+function start(){nickname=$('nickname').value.trim()||'Выдра';$('nickHud').textContent=nickname;player.clear();const newP=makeOtter(gender==='girl');scene.remove(player);scene.add(newP);player.copy(newP);player.position.set(0,0,0);$('menu').style.display='none';}
+$('solo').onclick=()=>{online=false;$('netHud').textContent='Одиночное приключение';start();};
+function connect(create){let url=(location.protocol==='https:'?'wss://':'ws://')+location.host;
+ roomCode=$('room').value.trim().toUpperCase();if(create&&!roomCode)roomCode=Math.random().toString(36).slice(2,7).toUpperCase();if(!roomCode){$('status').textContent='Введи код комнаты.';return}
+ try{ws=new WebSocket(url);ws.onopen=()=>{ws.send(JSON.stringify({type:create?'create':'join',room:roomCode,name:nickname,gender}));$('status').textContent='Подключение… код комнаты: '+roomCode;$('room').value=roomCode};
+ ws.onmessage=e=>{let m=JSON.parse(e.data);if(m.type==='joined'){myId=m.id;online=true;$('status').textContent='В комнате '+roomCode+'! Отправь этот код второму игроку.';$('netHud').textContent='Онлайн · '+roomCode;start()}if(m.type==='state'&&m.id!==myId){remoteTarget=m;partner.visible=true}if(m.type==='error')$('status').textContent=m.message};
+ ws.onclose=()=>{$('status').textContent='Соединение закрыто.'};ws.onerror=()=>{$('status').textContent='Не удалось подключиться к серверу.'}
+ }catch(e){$('status').textContent='Ошибка адреса сервера.'}
+}
+let myId=null;$('create').onclick=()=>connect(true);$('join').onclick=()=>connect(false);
+let deferred;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('install').style.display='block'});
+$('install').onclick=async()=>{if(deferred){deferred.prompt();deferred=null}else hint('В меню браузера выбери «Добавить на главный экран».')};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.05),dx=0,dz=0;if(keysDown.has('ArrowUp')||keysDown.has('w'))dz=-1;if(keysDown.has('ArrowDown')||keysDown.has('s'))dz=1;if(keysDown.has('ArrowLeft')||keysDown.has('a'))dx=-1;if(keysDown.has('ArrowRight')||keysDown.has('d'))dx=1;
+ let moving=dx||dz;if(moving){let l=Math.hypot(dx,dz);dx/=l;dz/=l;let speed=keysDown.has('Shift')?7:4.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.rotation.y=Math.atan2(dx,dz);walkT+=dt*12;player.position.y=Math.abs(Math.sin(walkT))*.06;player.userData.legs?.forEach((leg,i)=>leg.rotation.x=Math.sin(walkT+i*Math.PI)*.45)}
+ if(online&&ws&&ws.readyState===1&&Math.random()<.3)ws.send(JSON.stringify({type:'state',room:roomCode,x:player.position.x,z:player.position.z,rot:player.rotation.y,name:nickname}));
+ if(remoteTarget){partner.position.x+=(remoteTarget.x-partner.position.x)*.18;partner.position.z+=(remoteTarget.z-partner.position.z)*.18;partner.rotation.y=remoteTarget.rot||0}
+ else if(!online){let target=player.position.clone().add(new THREE.Vector3(-1.5,0,1.8));partner.position.lerp(target,.012);partner.lookAt(player.position)}
+ // collect stones
+ for(const o of scene.children){if(o.userData.collect&&o.visible&&o.position.distanceTo(player.position)<1.15){o.visible=false;gems++;$('gems').textContent=gems;hint('Нашёл блестящий камушек! 💎')}}
+ let camTarget=player.position.clone().add(new THREE.Vector3(0,5.2,9));camera.position.lerp(camTarget,.08);camera.lookAt(player.position.x,player.position.y+1,player.position.z);
+ renderer.render(scene,camera)}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
