@@ -1,8 +1,8 @@
 {
-  "name": "Две выдры — лесные приключения",
+  "name": "Две выдры — лесное приключение",
   "short_name": "Две выдры",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#203b32",
-  "theme_color": "#203b32"
+  "background_color": "#547d61",
+  "theme_color": "#547d61"
 }
