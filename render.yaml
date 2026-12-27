@@ -1,7 +1,5 @@
 services:
   - type: web
-    name: dve-vydry
-    runtime: node
-    plan: free
-    buildCommand: npm install --prefix server
-    startCommand: npm --prefix server start
+    name: dve-vydry-new
+    env: static
+    staticPublishPath: .

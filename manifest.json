@@ -1,8 +1,1 @@
-{
-  "name": "Две выдры — лесное приключение",
-  "short_name": "Две выдры",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "#547d61",
-  "theme_color": "#547d61"
-}
+{"name":"Две выдры — Лесной пруд","short_name":"Две выдры","start_url":"/","display":"standalone","background_color":"#b9d8c5","theme_color":"#9fc7b0","orientation":"landscape","icons":[]}
