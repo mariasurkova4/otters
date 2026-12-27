@@ -11,10 +11,28 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<div id="loading">Готовим лесную полянку…</div>
+<div id="loading"><div style="text-align:center;padding:24px;max-width:90vw"><div style="font-size:20px">Готовим лесную полянку…</div><div id="load-error" style="display:none;margin-top:12px;font-size:13px;font-weight:500;line-height:1.45"></div></div></div>
 <div id="hud"><div id="title">Две выдры</div><div id="subtitle">Локация 01 · Лесной пруд</div></div>
 <button id="reset">Вернуть камеру</button>
 <div id="hint">Проводи пальцем, чтобы осмотреть мир · щипок — приблизить</div>
+<script>
+window.addEventListener('error', function(e) {
+  const box=document.getElementById('load-error');
+  if(box){box.style.display='block';box.textContent='Не удалось запустить 3D-сцену: '+(e.message||'ошибка загрузки файла')+'. Проверьте, что папка scene загружена в GitHub целиком.';}
+});
+window.addEventListener('unhandledrejection', function(e) {
+  const box=document.getElementById('load-error');
+  if(box){box.style.display='block';box.textContent='Ошибка загрузки 3D-библиотеки или сцены. Проверьте подключение к интернету и файлы проекта.';}
+});
+setTimeout(function(){
+  const loading=document.getElementById('loading');
+  const box=document.getElementById('load-error');
+  if(loading && !loading.classList.contains('hide') && box && !box.textContent){
+    box.style.display='block';
+    box.textContent='Сцена не запустилась. Проверьте, что index.html и папка scene находятся в корне опубликованного сайта.';
+  }
+},12000);
+</script>
 <script type="module" src="./scene/main.js"></script>
 </body>
 </html>

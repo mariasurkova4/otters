@@ -1,5 +1,5 @@
 services:
   - type: web
     name: dve-vydry-new
-    env: static
+    runtime: static
     staticPublishPath: .
