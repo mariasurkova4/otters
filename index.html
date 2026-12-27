@@ -30,6 +30,12 @@ input{width:100%;border:1px solid #b9c9b8;margin:7px 0 12px}
 #controls button{padding:0;background:#1a3b30c9;border:1px solid #b4cbb4;font-size:20px;touch-action:none}
 #controls button:nth-child(1){grid-column:2}#controls button:nth-child(2){grid-column:1;grid-row:2}#controls button:nth-child(3){grid-column:2;grid-row:2}#controls button:nth-child(4){grid-column:3;grid-row:2}#controls button:nth-child(5){grid-column:2;grid-row:3}
 #actions{position:fixed;right:12px;bottom:80px;display:flex;flex-direction:column;gap:7px}
+#places{position:fixed;top:58px;left:10px;display:flex;gap:5px;flex-wrap:wrap;max-width:90vw}
+#places button{padding:7px 10px;font-size:12px;background:#e8d6a8;color:#243b31;border:1px solid #fff8}
+#places button.active{background:#527d61;color:white}
+#motions{position:fixed;top:98px;left:10px;display:flex;gap:5px}
+#motions button{padding:7px 10px;font-size:12px;background:#d9e7d0;color:#263d31}
+#motions button.active{background:#527d61;color:white}
 #actions button{background:#e3c88a;color:#243b31}
 @media(min-width:800px){#controls{opacity:.55}#actions{flex-direction:row;bottom:18px}}
 </style>
@@ -38,6 +44,8 @@ input{width:100%;border:1px solid #b9c9b8;margin:7px 0 12px}
 <div id="game"></div>
 <div id="top"><div class="pill">🦦 <b id="nickHud">Выдра</b> · 💗 <b id="love">0</b> · 💎 <b id="gems">0</b> · 🐟 <b id="fish">0</b></div><div class="pill" id="netHud">Одиночное приключение</div></div>
 <div id="controls"><button data-key="ArrowUp">▲</button><button data-key="ArrowLeft">◀</button><button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button><button data-key="Shift">⚡</button></div>
+<div id="places"><button data-place="0" class="active">4 · Пруд</button><button data-place="1">5 · Мост</button><button data-place="2">6 · Дом на дереве</button></div>
+<div id="motions"><button data-mode="1">1 · Плыть</button><button data-mode="2">2 · Спать</button><button data-mode="3">3 · Махать</button></div>
 <div id="actions"><button id="interact">E · Действие</button><button id="feed">🐟 Покормить</button><button id="prank">😈 Проделка</button><button id="gift">💎 Подарить</button></div>
 <div id="hint">Исследуй лес, найди камушки и познакомься со второй выдрой.</div>
 <div id="menu"><div class="panel">
@@ -57,7 +65,7 @@ input{width:100%;border:1px solid #b9c9b8;margin:7px 0 12px}
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 const $=id=>document.getElementById(id);
-let gender='girl',nickname='Плюш',started=false,online=false,ws=null,roomCode='';
+let gender='girl',nickname='Плюш',started=false,online=false,ws=null,roomCode='',otterMode=0;
 let love=0,gems=0,fish=0,keys={},remote=null,remoteTarget=null,walkT=0;
 $('asGirl').onclick=()=>{gender='girl';$('asGirl').className='';$('asBoy').className='secondary'};
 $('asBoy').onclick=()=>{gender='boy';$('asBoy').className='';$('asGirl').className='secondary'};
@@ -77,8 +85,9 @@ const groundCanvas=document.createElement('canvas');groundCanvas.width=groundCan
 const gx=groundCanvas.getContext('2d');gx.fillStyle='#82ae70';gx.fillRect(0,0,256,256);
 for(let i=0;i<1800;i++){const x=Math.random()*256,y=Math.random()*256,r=1+Math.random()*5;gx.fillStyle=['rgba(38,91,49,.10)','rgba(220,205,139,.10)','rgba(245,238,190,.08)'][i%3];gx.beginPath();gx.ellipse(x,y,r,r*.55,Math.random()*3,0,Math.PI*2);gx.fill();}
 const groundTex=new THREE.CanvasTexture(groundCanvas);groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping;groundTex.repeat.set(8,8);groundTex.colorSpace=THREE.SRGBColorSpace;
+const worldGroup=new THREE.Group();scene.add(worldGroup);
 const floorMat=new THREE.MeshStandardMaterial({color:0xffffff,map:groundTex,roughness:1});
-const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200,40,40),floorMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.12;floor.receiveShadow=true;scene.add(floor);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200,40,40),floorMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.12;floor.receiveShadow=true;worldGroup.add(floor);
 function makeOtter(isGirl=true){
  const g=new THREE.Group();
  const sph=(r,m,sc,pos,parent=g)=>{const o=new THREE.Mesh(new THREE.SphereGeometry(r,32,24),m);o.scale.set(...sc);o.position.set(...pos);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o};
@@ -106,30 +115,69 @@ const npcs=[];
 function makePerson(x,z,emojiColor=0xd4a15b){let group=new THREE.Group();let torso=new THREE.Mesh(new THREE.CapsuleGeometry(.28,.65,4,8),mat(emojiColor));torso.position.y=.75;group.add(torso);let head=new THREE.Mesh(new THREE.SphereGeometry(.24,14,12),mat(0xe4b98e));head.position.y=1.35;group.add(head);group.position.set(x,0,z);scene.add(group);npcs.push(group)}
 makePerson(5,-5,0xc17b4e);makePerson(-7,4,0x829baf);makePerson(9,8,0xb5a16b);
 function tree(x,z,s=1){
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.20*s,.34*s,2.6*s,12),wood);trunk.position.set(x,1.3*s,z);trunk.castShadow=true;trunk.receiveShadow=true;scene.add(trunk);
- for(let j=0;j<4;j++){const branch=new THREE.Mesh(new THREE.CylinderGeometry(.045*s,.09*s,1.05*s,8),wood);branch.position.set(x+(j%2?1:-1)*.38*s,1.75*s,z+(j<2?-.18:.18)*s);branch.rotation.z=(j%2?-.78:.78);branch.rotation.x=(j<2?.35:-.35);branch.castShadow=true;scene.add(branch);}
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.20*s,.34*s,2.6*s,12),wood);trunk.position.set(x,1.3*s,z);trunk.castShadow=true;trunk.receiveShadow=true;worldGroup.add(trunk);
+ for(let j=0;j<4;j++){const branch=new THREE.Mesh(new THREE.CylinderGeometry(.045*s,.09*s,1.05*s,8),wood);branch.position.set(x+(j%2?1:-1)*.38*s,1.75*s,z+(j<2?-.18:.18)*s);branch.rotation.z=(j%2?-.78:.78);branch.rotation.x=(j<2?.35:-.35);branch.castShadow=true;worldGroup.add(branch);}
  const greens=[0x3e754b,0x4c8750,0x63975a,0x79a85f];
- for(let i=0;i<4;i++){const crown=new THREE.Mesh(new THREE.SphereGeometry((.82-i*.055)*s,18,14),mat(greens[(i+Math.floor(x+z))%greens.length]));crown.position.set(x+(Math.random()-.5)*.42*s,2.2*s+i*.34*s,z+(Math.random()-.5)*.38*s);crown.scale.set(1.05,.86,1);crown.castShadow=true;crown.receiveShadow=true;scene.add(crown);}
- for(let k=0;k<5;k++){const l=new THREE.Mesh(new THREE.SphereGeometry(.22*s,12,10),mat(greens[k%greens.length]));l.scale.set(1,.62,1.35);l.position.set(x+Math.cos(k*1.25)*.72*s,2.5*s+(k%2)*.22*s,z+Math.sin(k*1.25)*.62*s);l.castShadow=true;scene.add(l);}
+ for(let i=0;i<4;i++){const crown=new THREE.Mesh(new THREE.SphereGeometry((.82-i*.055)*s,18,14),mat(greens[(i+Math.floor(x+z))%greens.length]));crown.position.set(x+(Math.random()-.5)*.42*s,2.2*s+i*.34*s,z+(Math.random()-.5)*.38*s);crown.scale.set(1.05,.86,1);crown.castShadow=true;crown.receiveShadow=true;worldGroup.add(crown);}
+ for(let k=0;k<5;k++){const l=new THREE.Mesh(new THREE.SphereGeometry(.22*s,12,10),mat(greens[k%greens.length]));l.scale.set(1,.62,1.35);l.position.set(x+Math.cos(k*1.25)*.72*s,2.5*s+(k%2)*.22*s,z+Math.sin(k*1.25)*.62*s);l.castShadow=true;worldGroup.add(l);}
 }
 for(let i=0;i<105;i++){let x=(Math.random()-.5)*110,z=(Math.random()-.5)*110;if(Math.hypot(x,z)>8 && Math.abs(x-12)>5)tree(x,z,.65+Math.random()*.95)}
 // Папоротники, цветы, грибы и валуны делают поляну менее пустой.
 const decoMats=[mat(0x3e7548),mat(0x5e9654),mat(0xe8c78b),mat(0xd58d9a)];
-for(let i=0;i<125;i++){const x=(Math.random()-.5)*88,z=(Math.random()-.5)*88;if(Math.hypot(x,z)<5||Math.abs(x-12)<3)continue;const plant=new THREE.Group();const n=3+Math.floor(Math.random()*3);for(let j=0;j<n;j++){const leafMesh=new THREE.Mesh(new THREE.SphereGeometry(.13,10,8),decoMats[j%2]);leafMesh.scale.set(.55,1.8,.35);leafMesh.position.set((j-(n-1)/2)*.12,.16+Math.random()*.08,0);leafMesh.rotation.z=(j-(n-1)/2)*.38;plant.add(leafMesh)}if(i%4===0){const cap=new THREE.Mesh(new THREE.SphereGeometry(.13,12,8),decoMats[2+i%2]);cap.scale.y=.48;cap.position.y=.2;plant.add(cap)}plant.position.set(x,0,z);scene.add(plant)}
+for(let i=0;i<125;i++){const x=(Math.random()-.5)*88,z=(Math.random()-.5)*88;if(Math.hypot(x,z)<5||Math.abs(x-12)<3)continue;const plant=new THREE.Group();const n=3+Math.floor(Math.random()*3);for(let j=0;j<n;j++){const leafMesh=new THREE.Mesh(new THREE.SphereGeometry(.13,10,8),decoMats[j%2]);leafMesh.scale.set(.55,1.8,.35);leafMesh.position.set((j-(n-1)/2)*.12,.16+Math.random()*.08,0);leafMesh.rotation.z=(j-(n-1)/2)*.38;plant.add(leafMesh)}if(i%4===0){const cap=new THREE.Mesh(new THREE.SphereGeometry(.13,12,8),decoMats[2+i%2]);cap.scale.y=.48;cap.position.y=.2;plant.add(cap)}plant.position.set(x,0,z);worldGroup.add(plant)}
 // Curving stream and stepping stones
 const points=[];for(let i=0;i<24;i++)points.push(new THREE.Vector3(12+Math.sin(i*.42)*3,-.025,-55+i*4.8));
 const riverCurve=new THREE.CatmullRomCurve3(points);const riverVerts=[],riverUvs=[],riverIndices=[];
 for(let i=0;i<=220;i++){const t=i/220,p=riverCurve.getPoint(t),tan=riverCurve.getTangent(t).normalize(),side=new THREE.Vector3(-tan.z,0,tan.x).normalize();for(const w of [-1,1]){riverVerts.push(p.x+side.x*w*2.15,.015+Math.sin(t*90+w)*.012,p.z+side.z*w*2.15);riverUvs.push(w===-1?0:1,t*8);}if(i<220){const q=i*2;riverIndices.push(q,q+1,q+2,q+1,q+3,q+2);}}
 const riverGeo=new THREE.BufferGeometry();riverGeo.setAttribute('position',new THREE.Float32BufferAttribute(riverVerts,3));riverGeo.setAttribute('uv',new THREE.Float32BufferAttribute(riverUvs,2));riverGeo.setIndex(riverIndices);riverGeo.computeVertexNormals();
 const riverMat=new THREE.MeshPhysicalMaterial({color:0x55b9c9,roughness:.16,metalness:.08,clearcoat:.9,clearcoatRoughness:.12,transparent:true,opacity:.94,side:THREE.DoubleSide});
-const river=new THREE.Mesh(riverGeo,riverMat);river.position.y=.04;river.receiveShadow=true;scene.add(river);
-for(let i=0;i<58;i++){const t=(i+.5)/58,p=riverCurve.getPoint(t),tan=riverCurve.getTangent(t),side=new THREE.Vector3(-tan.z,0,tan.x).normalize();for(const sign of [-1,1]){const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.18+Math.random()*.22,1),mat([0x929b87,0xaaa58d,0x788b7e][i%3]));rock.position.set(p.x+side.x*sign*(2.15+Math.random()*.42),.08,p.z+side.z*sign*(2.15+Math.random()*.42));rock.scale.set(1.2,.65,.9);rock.rotation.y=Math.random()*3;rock.castShadow=true;scene.add(rock);}}
-for(let i=0;i<42;i++){const t=Math.random(),p=riverCurve.getPoint(t),tan=riverCurve.getTangent(t),side=new THREE.Vector3(-tan.z,0,tan.x).normalize(),sign=Math.random()<.5?-1:1;const reed=new THREE.Group();for(let j=0;j<4;j++){const blade=new THREE.Mesh(new THREE.ConeGeometry(.055,.75+Math.random()*.4,6),mat(j%2?0x5d914d:0x789f57));blade.position.set((Math.random()-.5)*.22,.35,(Math.random()-.5)*.2);blade.rotation.z=(Math.random()-.5)*.35;reed.add(blade);}reed.position.set(p.x+side.x*sign*2.7,0,p.z+side.z*sign*2.7);scene.add(reed);}
-const rippleMat=new THREE.MeshBasicMaterial({color:0xb8edf0,transparent:true,opacity:.38});for(let i=0;i<34;i++){const p=riverCurve.getPoint(i/34);const ripple=new THREE.Mesh(new THREE.TorusGeometry(.22+Math.random()*.28,.018,5,20),rippleMat);ripple.rotation.x=Math.PI/2;ripple.position.set(p.x,.13,p.z);ripple.scale.x=1.8;scene.add(ripple)}
-for(let i=0;i<18;i++){let x=(Math.random()-.5)*50,z=(Math.random()-.5)*50;let s=new THREE.Mesh(new THREE.DodecahedronGeometry(.22+Math.random()*.13),stone);s.position.set(x,.15,z);s.castShadow=true;s.userData={collect:true};scene.add(s)}
-const fishPickups=[];for(let i=0;i<12;i++){let f=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),mat(0xe5a34d));body.scale.set(1,.55,1.5);f.add(body);let tail=new THREE.Mesh(new THREE.ConeGeometry(.15,.28,8),mat(0xd27d42));tail.rotation.x=Math.PI/2;tail.position.z=.34;f.add(tail);f.position.set(10+Math.sin(i*1.7)*1.5,.18,-35+i*6);f.userData={fish:true};scene.add(f);fishPickups.push(f)}
-const fireflies=[];const glowMat=new THREE.MeshBasicMaterial({color:0xffe7a0});for(let i=0;i<28;i++){const dot=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),glowMat);dot.position.set((Math.random()-.5)*34,.6+Math.random()*2,(Math.random()-.5)*34);scene.add(dot);fireflies.push({mesh:dot,phase:Math.random()*6.28});}
-const keysDown=new Set();window.addEventListener('keydown',e=>{keysDown.add(e.key);if(e.key.toLowerCase()==='e')action();if(e.key===' ')prank()});window.addEventListener('keyup',e=>keysDown.delete(e.key));
+const river=new THREE.Mesh(riverGeo,riverMat);river.position.y=.04;river.receiveShadow=true;worldGroup.add(river);
+for(let i=0;i<58;i++){const t=(i+.5)/58,p=riverCurve.getPoint(t),tan=riverCurve.getTangent(t),side=new THREE.Vector3(-tan.z,0,tan.x).normalize();for(const sign of [-1,1]){const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.18+Math.random()*.22,1),mat([0x929b87,0xaaa58d,0x788b7e][i%3]));rock.position.set(p.x+side.x*sign*(2.15+Math.random()*.42),.08,p.z+side.z*sign*(2.15+Math.random()*.42));rock.scale.set(1.2,.65,.9);rock.rotation.y=Math.random()*3;rock.castShadow=true;worldGroup.add(rock);}}
+for(let i=0;i<42;i++){const t=Math.random(),p=riverCurve.getPoint(t),tan=riverCurve.getTangent(t),side=new THREE.Vector3(-tan.z,0,tan.x).normalize(),sign=Math.random()<.5?-1:1;const reed=new THREE.Group();for(let j=0;j<4;j++){const blade=new THREE.Mesh(new THREE.ConeGeometry(.055,.75+Math.random()*.4,6),mat(j%2?0x5d914d:0x789f57));blade.position.set((Math.random()-.5)*.22,.35,(Math.random()-.5)*.2);blade.rotation.z=(Math.random()-.5)*.35;reed.add(blade);}reed.position.set(p.x+side.x*sign*2.7,0,p.z+side.z*sign*2.7);worldGroup.add(reed);}
+const rippleMat=new THREE.MeshBasicMaterial({color:0xb8edf0,transparent:true,opacity:.38});for(let i=0;i<34;i++){const p=riverCurve.getPoint(i/34);const ripple=new THREE.Mesh(new THREE.TorusGeometry(.22+Math.random()*.28,.018,5,20),rippleMat);ripple.rotation.x=Math.PI/2;ripple.position.set(p.x,.13,p.z);ripple.scale.x=1.8;worldGroup.add(ripple)}
+for(let i=0;i<18;i++){let x=(Math.random()-.5)*50,z=(Math.random()-.5)*50;let s=new THREE.Mesh(new THREE.DodecahedronGeometry(.22+Math.random()*.13),stone);s.position.set(x,.15,z);s.castShadow=true;s.userData={collect:true};worldGroup.add(s)}
+const fishPickups=[];for(let i=0;i<12;i++){let f=new THREE.Group();let body=new THREE.Mesh(new THREE.SphereGeometry(.22,12,10),mat(0xe5a34d));body.scale.set(1,.55,1.5);f.add(body);let tail=new THREE.Mesh(new THREE.ConeGeometry(.15,.28,8),mat(0xd27d42));tail.rotation.x=Math.PI/2;tail.position.z=.34;f.add(tail);f.position.set(10+Math.sin(i*1.7)*1.5,.18,-35+i*6);f.userData={fish:true};worldGroup.add(f);fishPickups.push(f)}
+const fireflies=[];const glowMat=new THREE.MeshBasicMaterial({color:0xffe7a0});for(let i=0;i<28;i++){const dot=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),glowMat);dot.position.set((Math.random()-.5)*34,.6+Math.random()*2,(Math.random()-.5)*34);worldGroup.add(dot);fireflies.push({mesh:dot,phase:Math.random()*6.28});}
+// Три дополнительные 3D-локации. Они создаются прямо в игре — отдельные JPG не нужны.
+const placeGroups=[worldGroup,new THREE.Group(),new THREE.Group(),new THREE.Group()];
+scene.add(placeGroups[1],placeGroups[2],placeGroups[3]);
+function addGround(group,color){const m=new THREE.Mesh(new THREE.PlaneGeometry(200,200),mat(color));m.rotation.x=-Math.PI/2;m.position.y=-.14;m.receiveShadow=true;group.add(m);}
+function addTreeTo(group,x,z,scale=1){
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.42*scale,.62*scale,4.4*scale,14),wood);trunk.position.set(x,2.2*scale,z);trunk.castShadow=true;group.add(trunk);
+ for(let i=0;i<5;i++){const crown=new THREE.Mesh(new THREE.SphereGeometry((1.45-i*.12)*scale,18,14),mat([0x356b43,0x477f4d,0x5b9254][i%3]));crown.position.set(x+Math.sin(i*2)*.35*scale,4.3*scale+i*.42*scale,z+Math.cos(i*2)*.3*scale);crown.castShadow=true;group.add(crown);}
+}
+function makePondPlace(){
+ const g=placeGroups[1];addGround(g,0x91b879);
+ const lake=new THREE.Mesh(new THREE.CircleGeometry(13,64),new THREE.MeshPhysicalMaterial({color:0x55b9c9,roughness:.16,clearcoat:.9,transparent:true,opacity:.94}));lake.rotation.x=-Math.PI/2;lake.scale.set(1.35,.72,1);lake.position.set(0,.035,-2);lake.receiveShadow=true;g.add(lake);
+ const shore=new THREE.Mesh(new THREE.TorusGeometry(13.2,.8,10,64),mat(0xc9b77d));shore.rotation.x=Math.PI/2;shore.scale.set(1.35,.72,1);shore.position.set(0,.02,-2);g.add(shore);
+ for(let i=0;i<22;i++){let a=i/22*Math.PI*2;const reed=new THREE.Group();for(let j=0;j<4;j++){let b=new THREE.Mesh(new THREE.ConeGeometry(.07,.9+Math.random()*.6,7),mat(j%2?0x5d914d:0x789f57));b.position.set((Math.random()-.5)*.25,.4,0);b.rotation.z=(Math.random()-.5)*.35;reed.add(b)}reed.position.set(Math.cos(a)*17,0,-2+Math.sin(a)*11);g.add(reed);}
+ for(let i=0;i<7;i++){const pad=new THREE.Mesh(new THREE.CircleGeometry(.65,20),mat(0x4c985d));pad.rotation.x=-Math.PI/2;pad.position.set(Math.sin(i*2.1)*5,.09,-2+Math.cos(i*1.7)*4);g.add(pad);}
+ for(let i=0;i<12;i++)addTreeTo(g,Math.sin(i*2.4)*23,Math.cos(i*2.4)*18,.7+Math.random()*.5);
+}
+function makeBridgePlace(){
+ const g=placeGroups[2];addGround(g,0x86aa70);
+ const stream=new THREE.Mesh(new THREE.PlaneGeometry(8,150),new THREE.MeshPhysicalMaterial({color:0x55b9c9,roughness:.14,clearcoat:1,side:THREE.DoubleSide}));stream.rotation.x=-Math.PI/2;stream.position.set(0,.035,0);g.add(stream);
+ for(let i=0;i<17;i++){const plank=new THREE.Mesh(new THREE.BoxGeometry(9,.22,.62),wood);plank.position.set(0,.72,-4.8+i*.6);plank.castShadow=true;g.add(plank);}
+ for(const x of [-4.25,4.25]){const rail=new THREE.Mesh(new THREE.BoxGeometry(.22,.5,10),mat(0x986c49));rail.position.set(x,1.05,0);g.add(rail);for(let z=-4;z<=4;z+=2){const post=new THREE.Mesh(new THREE.BoxGeometry(.25,1.3,.25),wood);post.position.set(x,1.1,z);g.add(post);}}
+ for(let i=0;i<30;i++){const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.35+Math.random()*.5,1),stone);rock.position.set((Math.random()<.5?-1:1)*(5+Math.random()*4),.15,(Math.random()-.5)*55);rock.scale.y=.55;g.add(rock);}
+ for(let i=0;i<16;i++)addTreeTo(g,(Math.random()-.5)*35,(Math.random()-.5)*65,.55+Math.random()*.45);
+}
+function makeTreehousePlace(){
+ const g=placeGroups[3];addGround(g,0x86ad75);addTreeTo(g,0,0,2.1);
+ const cabin= new THREE.Group();const walls=new THREE.Mesh(new THREE.BoxGeometry(6,3.2,5),mat(0x9b6845));walls.position.y=7.1;walls.castShadow=true; cabin.add(walls);
+ const roof=new THREE.Mesh(new THREE.ConeGeometry(4.7,2.7,4),mat(0x654b3a));roof.position.y=10;roof.rotation.y=Math.PI/4;roof.castShadow=true;cabin.add(roof);
+ const door=new THREE.Mesh(new THREE.BoxGeometry(1.05,2,.12),mat(0x49352c));door.position.set(0,6.65,2.56);cabin.add(door);
+ const windowMat=new THREE.MeshStandardMaterial({color:0x9bd5dc,metalness:.1,roughness:.2});for(const x of [-1.8,1.8]){const w=new THREE.Mesh(new THREE.BoxGeometry(1.05,1.05,.12),windowMat);w.position.set(x,7.45,2.57);cabin.add(w)}
+ const deck=new THREE.Mesh(new THREE.BoxGeometry(9,.3,7),wood);deck.position.y=5.25;deck.castShadow=true;g.add(deck);cabin.position.z=0;g.add(cabin);
+ const ladder=new THREE.Group();for(const x of [-.65,.65]){const side=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,5.5,8),wood);side.position.set(x,2.8,3.5);side.rotation.x=-.16;ladder.add(side)}for(let i=0;i<10;i++){const rung=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,1.35,8),mat(0xb78a5d));rung.rotation.z=Math.PI/2;rung.position.set(0,.45+i*.52,3.5-i*.1);ladder.add(rung)}g.add(ladder);
+ for(let i=0;i<20;i++)addTreeTo(g,Math.sin(i*2.1)*25,Math.cos(i*2.1)*23,.5+Math.random()*.6);
+}
+makePondPlace();makeBridgePlace();makeTreehousePlace();
+let activePlace=0;placeGroups[1].visible=false;placeGroups[2].visible=false;placeGroups[3].visible=false;
+function setPlace(n){activePlace=n;placeGroups.forEach((g,i)=>g.visible=i===n);document.querySelectorAll('[data-place]').forEach(b=>b.classList.toggle('active',Number(b.dataset.place)===n));const names=['Лесная поляна','Пруд','Мост через ручей','Дом вокруг дерева'];hint('Локация: '+names[n]+'. Исследуй её вместе со второй выдрой!');}
+document.querySelectorAll('[data-place]').forEach(b=>b.addEventListener('click',()=>setPlace(Number(b.dataset.place))));
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{otterMode=Number(b.dataset.mode);document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('active',x===b));hint(['','Выдра плывёт! 🫧','Выдра отдыхает. Z z z','Выдра машет лапкой! 👋'][otterMode]);}));
+const keysDown=new Set();window.addEventListener('keydown',e=>{keysDown.add(e.key);if(e.key.toLowerCase()==='e')action();if(e.key===' ')prank();if(e.key==='4')setPlace(1);if(e.key==='5')setPlace(2);if(e.key==='6')setPlace(3);if(e.key==='1'){otterMode=1;hint('Выдра плывёт! 🫧')}if(e.key==='2'){otterMode=2;hint('Выдра отдыхает. Z z z')}if(e.key==='3'){otterMode=3;hint('Выдра машет лапкой! 👋')}if(['1','2','3'].includes(e.key))document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',Number(b.dataset.mode)===otterMode));});window.addEventListener('keyup',e=>keysDown.delete(e.key));
 document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.onpointerdown=e=>{e.preventDefault();keysDown.add(k)};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keysDown.delete(k)});
 let hint=(s)=>$('hint').textContent=s;
 function updateHud(){ $('love').textContent=love; $('gems').textContent=gems; $('fish').textContent=fish; saveGame(); }
@@ -141,7 +189,7 @@ function prank(){let n=npcs.sort((a,b)=>a.position.distanceTo(player.position)-b
 $('interact').onclick=action;$('prank').onclick=prank;
 $('feed').onclick=()=>{if(fish>0&&player.position.distanceTo(partner.position)<3){fish--;love=Math.min(100,love+8);updateHud();hint('Ты угостил спутницу рыбкой. Она довольно урчит! 🐟💗')}else if(fish===0)hint('Сначала найди рыбку у ручья.');else hint('Подойди поближе к другой выдре.');};
 $('gift').onclick=()=>{if(gems>0&&player.position.distanceTo(partner.position)<3){gems--;love=Math.min(100,love+12);updateHud();hint('Подаренный камушек отправился в её коллекцию. 💗')}else hint('Найди камушек и подойди к спутнице.')};
-function start(){nickname=$('nickname').value.trim()||'Выдра';$('nickHud').textContent=nickname;scene.remove(player);player=makeOtter(gender==='girl');scene.add(player);player.position.set(0,0,0);$('menu').style.display='none';updateHud();}
+function start(){nickname=$('nickname').value.trim()||'Выдра';$('nickHud').textContent=nickname;scene.remove(player);player=makeOtter(gender==='girl');scene.add(player);player.position.set(0,0,0);partner.position.set(2,0,1);$('menu').style.display='none';setPlace(0);updateHud();}
 $('solo').onclick=()=>{online=false;$('netHud').textContent='Одиночное приключение';start();};
 function connect(create){let url=(location.protocol==='https:'?'wss://':'ws://')+location.host;
  roomCode=$('room').value.trim().toUpperCase();if(create&&!roomCode)roomCode=Math.random().toString(36).slice(2,7).toUpperCase();if(!roomCode){$('status').textContent='Введи код комнаты.';return}
@@ -156,13 +204,12 @@ $('install').onclick=async()=>{if(deferred){deferred.prompt();deferred=null}else
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 const clock=new THREE.Clock();
 function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.05),dx=0,dz=0;if(keysDown.has('ArrowUp')||keysDown.has('w'))dz=-1;if(keysDown.has('ArrowDown')||keysDown.has('s'))dz=1;if(keysDown.has('ArrowLeft')||keysDown.has('a'))dx=-1;if(keysDown.has('ArrowRight')||keysDown.has('d'))dx=1;
- let moving=dx||dz;if(moving){let l=Math.hypot(dx,dz);dx/=l;dz/=l;let speed=keysDown.has('Shift')?7:4.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.position.x=Math.max(-48,Math.min(48,player.position.x));player.position.z=Math.max(-48,Math.min(48,player.position.z));player.rotation.y=Math.atan2(dx,dz);walkT+=dt*12;player.position.y=Math.abs(Math.sin(walkT))*.045;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(walkT+i*Math.PI)*.42});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(walkT*.45)*.22}
+ let moving=dx||dz;if(moving){otterMode=0;let l=Math.hypot(dx,dz);dx/=l;dz/=l;let speed=keysDown.has('Shift')?7:4.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.position.x=Math.max(-48,Math.min(48,player.position.x));player.position.z=Math.max(-48,Math.min(48,player.position.z));player.rotation.y=Math.atan2(dx,dz);walkT+=dt*12;player.position.y=Math.abs(Math.sin(walkT))*.045;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(walkT+i*Math.PI)*.42});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(walkT*.45)*.22}else{const now=performance.now()*.001;if(otterMode===1){player.position.y=.08+Math.sin(now*3)*.07;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(now*8+i*Math.PI)*.5});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*3)*.28;}else if(otterMode===2){player.position.y=.015+Math.sin(now*1.5)*.018;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.tail)player.userData.tail.rotation.x=.04;}else if(otterMode===3){player.position.y=.02+Math.sin(now*2)*.025;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=0;leg.rotation.z=(i===1||i===3)?Math.sin(now*7)*.8:0});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*2)*.12;}else{player.position.y=0;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*1.8)*.12;}}
  if(online&&ws&&ws.readyState===1&&Math.random()<.3)ws.send(JSON.stringify({type:'state',room:roomCode,x:player.position.x,z:player.position.z,rot:player.rotation.y,name:nickname}));
  if(remoteTarget){const rx=remoteTarget.x-partner.position.x,rz=remoteTarget.z-partner.position.z;partner.position.x+=rx*.18;partner.position.z+=rz*.18;partner.rotation.y=remoteTarget.rot||0;const movingRemote=Math.hypot(rx,rz)>.025;partner.userData.legs?.forEach((leg,i)=>leg.rotation.x=movingRemote?Math.sin(performance.now()*.012+i*Math.PI)*.38:0);if(partner.userData.tail)partner.userData.tail.rotation.x=Math.sin(performance.now()*.003)*.15}
  else if(!online){let target=player.position.clone().add(new THREE.Vector3(-1.5,0,1.8));partner.position.lerp(target,.012);partner.lookAt(player.position);partner.userData.tail.rotation.x=Math.sin(performance.now()*.002)*.18}
  // collect stones
- for(const o of scene.children){if(o.userData.collect||o.userData.fish){o.rotation.y+=dt*.7;o.position.y=(o.userData.fish?.18:.15)+Math.sin(performance.now()*.002+o.position.x)*.045}if(o.userData.collect&&o.visible&&o.position.distanceTo(player.position)<1.15){o.visible=false;gems++;updateHud();hint('Нашёл блестящий камушек! 💎')}
- if(o.userData.fish&&o.visible&&o.position.distanceTo(player.position)<1.35){o.visible=false;fish++;updateHud();hint('Поймана рыбка! Теперь можно угостить спутницу. 🐟')}}
+ if(activePlace===0)worldGroup.traverse(o=>{if(o.userData.collect||o.userData.fish){o.rotation.y+=dt*.7;o.position.y=(o.userData.fish?.18:.15)+Math.sin(performance.now()*.002+o.position.x)*.045}if(o.userData.collect&&o.visible&&o.position.distanceTo(player.position)<1.15){o.visible=false;gems++;updateHud();hint('Нашёл блестящий камушек! 💎')}if(o.userData.fish&&o.visible&&o.position.distanceTo(player.position)<1.35){o.visible=false;fish++;updateHud();hint('Поймана рыбка! Теперь можно угостить спутницу. 🐟')}});
  let camTarget=player.position.clone().add(new THREE.Vector3(0,6.1,10.5));camera.position.lerp(camTarget,.075);camera.lookAt(player.position.x,player.position.y+.85,player.position.z);
  fireflies.forEach(f=>{f.mesh.position.y=.7+Math.sin(performance.now()*.0015+f.phase)*.28;});if(!moving&&player.userData.tail)player.userData.tail.rotation.x=Math.sin(performance.now()*.0022)*.12;renderer.render(scene,camera)}
 animate();
