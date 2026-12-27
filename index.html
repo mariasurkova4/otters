@@ -62,8 +62,13 @@ input{width:100%;border:1px solid #b9c9b8;margin:7px 0 12px}
 <button id="install" class="secondary" style="width:100%;margin-top:10px;display:none">Установить приложение</button>
 <p style="font-size:11px;opacity:.7">Открой сайт по ссылке. Для установки выбери «Добавить на главный экран» в меню браузера.</p>
 </div></div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/SkeletonUtils.js';
 const $=id=>document.getElementById(id);
 let gender='girl',nickname='Плюш',started=false,online=false,ws=null,roomCode='',otterMode=0;
 let love=0,gems=0,fish=0,keys={},remote=null,remoteTarget=null,walkT=0;
@@ -88,6 +93,32 @@ const groundTex=new THREE.CanvasTexture(groundCanvas);groundTex.wrapS=groundTex.
 const worldGroup=new THREE.Group();scene.add(worldGroup);
 const floorMat=new THREE.MeshStandardMaterial({color:0xffffff,map:groundTex,roughness:1});
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200,40,40),floorMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.12;floor.receiveShadow=true;worldGroup.add(floor);
+const otterInstances=new Set();
+let otterAsset=null;
+const gltfLoader=new GLTFLoader();
+gltfLoader.load('./blender/otter_model.glb', gltf=>{
+  otterAsset=gltf.scene;
+  for(const instance of otterInstances) installImportedOtter(instance);
+}, undefined, error=>console.warn('Не удалось загрузить Blender-модель, используется встроенная модель:', error));
+function installImportedOtter(group){
+  if(!otterAsset) return;
+  group.clear();
+  const model=SkeletonUtils.clone(otterAsset);
+  model.updateMatrixWorld(true);
+  let bounds=new THREE.Box3().setFromObject(model);
+  const size=bounds.getSize(new THREE.Vector3());
+  model.scale.setScalar(2.15/Math.max(size.y,0.001));
+  model.updateMatrixWorld(true);
+  bounds=new THREE.Box3().setFromObject(model);
+  const center=bounds.getCenter(new THREE.Vector3());
+  model.position.x-=center.x;
+  model.position.z-=center.z;
+  model.position.y-=bounds.min.y;
+  group.add(model);
+  const find=(prefix)=>{let found=null;model.traverse(o=>{if(!found&&o.name&&o.name.startsWith(prefix))found=o;});return found;};
+  group.userData={legs:[],tail:find('Хвост'),wavePaw:find('Передняя лапка'),importedModel:true};
+  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+}
 function makeOtter(isGirl=true){
  const g=new THREE.Group();
  const sph=(r,m,sc,pos,parent=g)=>{const o=new THREE.Mesh(new THREE.SphereGeometry(r,32,24),m);o.scale.set(...sc);o.position.set(...pos);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o};
@@ -107,7 +138,7 @@ function makeOtter(isGirl=true){
  for(let i=0;i<7;i++){const seg=sph(.19-i*.017,i%2?fur:dark,[1,.82,1.42],[0,0,.12+i*.135],tail);seg.rotation.x=-.08;}
  const legs=[];for(const x of [-.36,.36])for(const z of [-.34,.42]){const leg=new THREE.Group();leg.position.set(x,.39,z);g.add(leg);sph(.19,dark,[.9,1.1,1],[0,-.045,0],leg);sph(.175,warm,[1,.67,1.2],[0,-.16,.09],leg);for(let k=-1;k<=1;k++)sph(.052,cream,[.78,.5,1.15],[k*.075,-.19,.205],leg);sph(.10,pink,[1,.38,.8],[0,-.205,.11],leg);legs.push(leg);}
  if(isGirl){const bow=new THREE.Group();for(const side of [-1,1]){const loop=sph(.14,pink,[1.15,.62,.48],[side*.12,0,0],bow);loop.rotation.z=side*.28;}sph(.075,cream,[1,1,.8],[0,0,-.02],bow);bow.position.set(.28,1.69,-.36);g.add(bow);}
- g.userData={legs,tail};return g;
+ g.userData={legs,tail};otterInstances.add(g);if(otterAsset)installImportedOtter(g);return g;
 }
 let player=makeOtter(gender==='girl');scene.add(player);player.position.set(0,0,0);
 const partner=makeOtter(true);partner.position.set(2,0,1);scene.add(partner);
@@ -204,7 +235,7 @@ $('install').onclick=async()=>{if(deferred){deferred.prompt();deferred=null}else
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 const clock=new THREE.Clock();
 function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.05),dx=0,dz=0;if(keysDown.has('ArrowUp')||keysDown.has('w'))dz=-1;if(keysDown.has('ArrowDown')||keysDown.has('s'))dz=1;if(keysDown.has('ArrowLeft')||keysDown.has('a'))dx=-1;if(keysDown.has('ArrowRight')||keysDown.has('d'))dx=1;
- let moving=dx||dz;if(moving){otterMode=0;let l=Math.hypot(dx,dz);dx/=l;dz/=l;let speed=keysDown.has('Shift')?7:4.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.position.x=Math.max(-48,Math.min(48,player.position.x));player.position.z=Math.max(-48,Math.min(48,player.position.z));player.rotation.y=Math.atan2(dx,dz);walkT+=dt*12;player.position.y=Math.abs(Math.sin(walkT))*.045;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(walkT+i*Math.PI)*.42});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(walkT*.45)*.22}else{const now=performance.now()*.001;if(otterMode===1){player.position.y=.08+Math.sin(now*3)*.07;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(now*8+i*Math.PI)*.5});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*3)*.28;}else if(otterMode===2){player.position.y=.015+Math.sin(now*1.5)*.018;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.tail)player.userData.tail.rotation.x=.04;}else if(otterMode===3){player.position.y=.02+Math.sin(now*2)*.025;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=0;leg.rotation.z=(i===1||i===3)?Math.sin(now*7)*.8:0});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*2)*.12;}else{player.position.y=0;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*1.8)*.12;}}
+ let moving=dx||dz;if(moving){otterMode=0;let l=Math.hypot(dx,dz);dx/=l;dz/=l;let speed=keysDown.has('Shift')?7:4.2;player.position.x+=dx*speed*dt;player.position.z+=dz*speed*dt;player.position.x=Math.max(-48,Math.min(48,player.position.x));player.position.z=Math.max(-48,Math.min(48,player.position.z));player.rotation.y=Math.atan2(dx,dz);walkT+=dt*12;player.position.y=Math.abs(Math.sin(walkT))*.045;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(walkT+i*Math.PI)*.42});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(walkT*.45)*.22}else{const now=performance.now()*.001;if(otterMode===1){player.position.y=.08+Math.sin(now*3)*.07;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=Math.sin(now*8+i*Math.PI)*.5});if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*3)*.28;}else if(otterMode===2){player.position.y=.015+Math.sin(now*1.5)*.018;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.tail)player.userData.tail.rotation.x=.04;}else if(otterMode===3){player.position.y=.02+Math.sin(now*2)*.025;player.userData.legs?.forEach((leg,i)=>{leg.rotation.x=0;leg.rotation.z=(i===1||i===3)?Math.sin(now*7)*.8:0});if(player.userData.wavePaw)player.userData.wavePaw.rotation.z=Math.sin(now*7)*.55;if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*2)*.12;}else{player.position.y=0;player.userData.legs?.forEach(leg=>{leg.rotation.x=0;leg.rotation.z=0});if(player.userData.wavePaw)player.userData.wavePaw.rotation.z=0;if(player.userData.tail)player.userData.tail.rotation.x=Math.sin(now*1.8)*.12;}}
  if(online&&ws&&ws.readyState===1&&Math.random()<.3)ws.send(JSON.stringify({type:'state',room:roomCode,x:player.position.x,z:player.position.z,rot:player.rotation.y,name:nickname}));
  if(remoteTarget){const rx=remoteTarget.x-partner.position.x,rz=remoteTarget.z-partner.position.z;partner.position.x+=rx*.18;partner.position.z+=rz*.18;partner.rotation.y=remoteTarget.rot||0;const movingRemote=Math.hypot(rx,rz)>.025;partner.userData.legs?.forEach((leg,i)=>leg.rotation.x=movingRemote?Math.sin(performance.now()*.012+i*Math.PI)*.38:0);if(partner.userData.tail)partner.userData.tail.rotation.x=Math.sin(performance.now()*.003)*.15}
  else if(!online){let target=player.position.clone().add(new THREE.Vector3(-1.5,0,1.8));partner.position.lerp(target,.012);partner.lookAt(player.position);partner.userData.tail.rotation.x=Math.sin(performance.now()*.002)*.18}
